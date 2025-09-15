@@ -145,25 +145,114 @@ router.post('/generate', async (req: Request, res: Response): Promise<void> => {
     
     console.log('Gemini AI response:', text)
     
-    // Clean up the response text (remove markdown code blocks if present)
+    // 增强的JSON清理和解析逻辑 - Vercel优化版
     let cleanText = text.trim()
+    
+    // 添加调试日志（Vercel环境友好）
+    console.log('[Vercel] Original response length:', text.length)
+    console.log('[Vercel] Response preview:', text.substring(0, 300))
+    
+    // 移除Markdown代码块标记和多余空白
     if (cleanText.startsWith('```json')) {
-      cleanText = cleanText.replace(/^```json\s*/, '').replace(/\s*```$/, '')
+      cleanText = cleanText.replace(/^```json\s*/gi, '').replace(/\s*```$/g, '')
     } else if (cleanText.startsWith('```')) {
-      cleanText = cleanText.replace(/^```\s*/, '').replace(/\s*```$/, '')
+      cleanText = cleanText.replace(/^```\s*/g, '').replace(/\s*```$/g, '')
     }
     
-    console.log('Cleaned response:', cleanText)
+    // 更强健的JSON对象提取
+    let jsonMatch = cleanText.match(/^[^{]*({[\s\S]*})[^}]*$/s)
+    if (jsonMatch) {
+      cleanText = jsonMatch[1]
+    } else {
+      // 尝试查找数组格式
+      jsonMatch = cleanText.match(/\[[\s\S]*\]/)
+      if (jsonMatch) {
+        cleanText = jsonMatch[0]
+      }
+    }
     
-    // Parse JSON response
+    // 处理常见的JSON格式问题（Vercel环境优化）
+    try {
+      cleanText = cleanText
+        .replace(/\\n/g, '\n')     // 处理转义的换行符
+        .replace(/\\t/g, '\t')     // 处理转义的制表符
+        .replace(/\\r/g, '\r')     // 处理转义的回车符
+        .replace(/\\'/g, "'")      // 处理转义的单引号
+        .replace(/\\\\/g, '\\')     // 处理双重转义的反斜杠
+        .replace(/,\s*}/g, '}')    // 移除对象末尾的多余逗号
+        .replace(/,\s*]/g, ']')    // 移除数组末尾的多余逗号
+        .replace(/([^\\])\\([^"'ntr\\])/g, '$1$2') // 移除不必要的转义
+        .replace(/\n\s*\n/g, '\n') // 合并多个换行符
+        .replace(/\t+/g, ' ')      // 将制表符转换为空格
+        .trim()
+    } catch (cleanError) {
+      console.error('[Vercel] Text cleaning failed:', cleanError)
+      // Fallback to original text if cleaning fails
+      cleanText = text.trim()
+    }
+    
+    console.log('[Vercel] Cleaned text length:', cleanText.length)
+    console.log('[Vercel] Cleaned preview:', cleanText.substring(0, 300))
+    
+    // Enhanced JSON parsing with multiple fallback strategies for Vercel
     let recipesData
     try {
+      console.log('[Vercel] Attempting primary JSON parse...')
       recipesData = JSON.parse(cleanText)
+      console.log('[Vercel] Primary JSON parse successful')
     } catch (parseError) {
-      console.error('Failed to parse Gemini response as JSON:', parseError)
-      console.error('Original text:', text)
-      console.error('Cleaned text:', cleanText)
-      throw new Error('Invalid JSON response from AI service')
+      console.error('[Vercel] === PRIMARY JSON PARSE FAILED ===')
+      console.error('[Vercel] Parse error:', parseError.message)
+      console.error('[Vercel] Error position:', parseError.message.match(/position (\d+)/) ? parseError.message.match(/position (\d+)/)[1] : 'unknown')
+      console.error('[Vercel] Cleaned text length:', cleanText.length)
+      console.error('[Vercel] Cleaned text sample:', cleanText.substring(0, 300) + '...')
+      
+      // Strategy 1: Try to find and extract valid JSON from the response
+      console.log('[Vercel] Attempting Strategy 1: Extract JSON pattern...')
+      const jsonMatch = text.match(/{[\s\S]*}/)
+      if (jsonMatch) {
+        try {
+          const extractedJson = jsonMatch[0]
+            .replace(/,\s*}/g, '}')
+            .replace(/,\s*]/g, ']')
+            .replace(/\\n/g, '\n')
+            .replace(/\\t/g, '\t')
+            .replace(/\\'/g, "'")
+            .replace(/\\\\/g, '\\')
+          console.log('[Vercel] Strategy 1 - Extracted JSON length:', extractedJson.length)
+          recipesData = JSON.parse(extractedJson)
+          console.log('[Vercel] Strategy 1 successful')
+        } catch (extractError) {
+          console.error('[Vercel] Strategy 1 failed:', extractError.message)
+          
+          // Strategy 2: Try to fix common JSON issues
+          console.log('[Vercel] Attempting Strategy 2: Fix common JSON issues...')
+          try {
+            let fixedJson = cleanText
+              .replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)\s*:/g, '$1"$2":') // Add quotes to unquoted keys
+              .replace(/:s*'([^']*)'/g, ': "$1"') // Replace single quotes with double quotes
+              .replace(/,\s*([}\]])/g, '$1') // Remove trailing commas
+              .replace(/([^\\])\\([^"\\nrtbf\/u])/g, '$1\\\\$2') // Fix unescaped backslashes
+            
+            console.log('[Vercel] Strategy 2 - Fixed JSON length:', fixedJson.length)
+            recipesData = JSON.parse(fixedJson)
+            console.log('[Vercel] Strategy 2 successful')
+          } catch (fixError) {
+            console.error('[Vercel] Strategy 2 failed:', fixError.message)
+            console.error('[Vercel] === ALL PARSING STRATEGIES FAILED ===')
+            console.error('[Vercel] Final error details:', {
+              originalLength: text.length,
+              cleanedLength: cleanText.length,
+              originalPreview: text.substring(0, 200),
+              cleanedPreview: cleanText.substring(0, 200)
+            })
+            throw new Error(`[Vercel] JSON parsing failed: ${parseError.message}`)
+          }
+        }
+      } else {
+        console.error('[Vercel] No JSON pattern found in response')
+        throw new Error('[Vercel] No valid JSON found in AI response')
+      }
     }
     
     if (!recipesData.recipes || !Array.isArray(recipesData.recipes)) {

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import * as React from 'react';
+import { useState } from 'react';
 import { ArrowLeft, User, Lock, Eye, EyeOff, ChefHat, Mail, AlertCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 

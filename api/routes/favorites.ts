@@ -70,6 +70,9 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       .insert({
         user_id: userId,
         recipe_id: recipe.id,
+        recipe_name: recipe.name || recipe.title || '未命名菜谱',
+        recipe_description: recipe.description || recipe.summary || null,
+        recipe_image: recipe.image || recipe.imageUrl || null,
         recipe_data: recipe
       })
       .select()

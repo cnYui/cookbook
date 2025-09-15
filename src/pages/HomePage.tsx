@@ -309,10 +309,6 @@ const HomePage: React.FC = () => {
         body: JSON.stringify(requestData)
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
       setGenerationProgress(language === 'zh' ? '正在处理AI响应...' : 'Processing AI response...');
       
       let rawRecipes;
@@ -324,6 +320,16 @@ const HomePage: React.FC = () => {
         console.error('响应状态:', response.status);
         console.error('响应头:', Object.fromEntries(response.headers.entries()));
         throw new Error(`API响应解析失败: ${parseError instanceof Error ? parseError.message : '未知错误'}`);
+      }
+      
+      // 检查响应状态和错误信息
+      if (!response.ok) {
+        const errorMessage = rawRecipes?.error || rawRecipes?.message || `HTTP error! status: ${response.status}`;
+        console.error('=== API错误响应 ===');
+        console.error('状态码:', response.status);
+        console.error('错误信息:', errorMessage);
+        console.error('完整响应:', rawRecipes);
+        throw new Error(errorMessage);
       }
       console.log('=== API响应调试信息 ===');
       console.log('API返回的原始数据类型:', typeof rawRecipes);

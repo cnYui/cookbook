@@ -14,7 +14,7 @@ An intelligent recipe generation application built with React + Express + Supaba
 
 ## 🚀 Live Demo
 
-**Deployment URL**: [https://traecookbookz19o-35jnahdr9-yuis-projects-ca00e53c.vercel.app](https://traecookbookz19o-35jnahdr9-yuis-projects-ca00e53c.vercel.app)
+**Deployment URL**: [https://cookbook-ilob04y82-yuis-projects-ca00e53c.vercel.app](https://cookbook-ilob04y82-yuis-projects-ca00e53c.vercel.app)
 
 ## 🛠️ Tech Stack
 

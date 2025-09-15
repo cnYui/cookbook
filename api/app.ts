@@ -11,9 +11,9 @@ import cors from 'cors'
 import path from 'path'
 import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
-import authRoutes from './routes/auth'
-import recipesRoutes from './routes/recipes'
-import favoritesRoutes from './routes/favorites'
+import authRoutes from './routes/auth.js'
+import recipesRoutes from './routes/recipes.js'
+import favoritesRoutes from './routes/favorites.js'
 
 // for esm mode
 const __filename = fileURLToPath(import.meta.url)

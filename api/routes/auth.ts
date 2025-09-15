@@ -3,7 +3,7 @@
  * Handle user registration, login, token management, etc.
  */
 import { Router, type Request, type Response } from 'express'
-import { supabase } from '../lib/supabase'
+import { supabase } from '../lib/supabase.js'
 
 // 日志记录函数
 const log = {

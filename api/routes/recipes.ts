@@ -4,6 +4,8 @@
 import { Router, type Request, type Response } from 'express'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { createClient } from '@supabase/supabase-js'
+import axios from 'axios'
+import { v4 as uuidv4 } from 'uuid'
 
 // 日志记录函数
 const log = {
@@ -18,10 +20,10 @@ const log = {
   }
 };
 
-// Initialize Supabase client
+// Initialize Supabase client with service role key for backend operations
 const supabase = createClient(
   process.env.SUPABASE_URL || '',
-  process.env.SUPABASE_ANON_KEY || ''
+  process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 );
 
 const router = Router()
@@ -260,13 +262,97 @@ router.post('/generate', async (req: Request, res: Response): Promise<void> => {
     }
     
     // Process recipes to add image URLs
-    const processedRecipes = recipesData.recipes.map((recipe: any) => ({
-      ...recipe,
-      image: `https://trae-api-sg.mchost.guru/api/ide/v1/text_to_image?prompt=${encodeURIComponent(recipe.image)}&image_size=square_hd`
-    }))
+    const processedRecipes = await Promise.all(recipesData.recipes.map(async (recipe: any) => {
+      try {
+        log.info('Starting image processing for recipe', { recipeName: recipe.name, imagePrompt: recipe.image });
+        
+        // Step 1: Generate image URL
+        const imageUrl = `https://trae-api-sg.mchost.guru/api/ide/v1/text_to_image?prompt=${encodeURIComponent(recipe.image)}&image_size=square_hd`;
+        log.info('Generated image URL', { url: imageUrl });
+        
+        // Step 2: Fetch image from external API
+        log.info('Fetching image from external API...');
+        const response = await axios.get(imageUrl, { 
+          responseType: 'arraybuffer',
+          timeout: 30000, // 30 second timeout
+          headers: {
+            'User-Agent': 'Recipe-Generator/1.0'
+          }
+        });
+        log.info('Image fetched successfully', { 
+          status: response.status, 
+          contentType: response.headers['content-type'],
+          dataSize: response.data.byteLength 
+        });
+        
+        // Step 3: Convert to buffer
+        const imageBuffer = Buffer.from(response.data);
+        log.info('Image buffer created', { bufferSize: imageBuffer.length });
+        
+        // Step 4: Generate unique file path
+        const imagePath = `recipe-images/${uuidv4()}.png`;
+        log.info('Generated file path', { path: imagePath });
+
+        // Step 5: Upload to Supabase Storage
+        log.info('Starting upload to Supabase Storage...');
+        const { data, error } = await supabase.storage
+          .from('recipes')
+          .upload(imagePath, imageBuffer, {
+            contentType: 'image/png',
+            upsert: true,
+          });
+
+        if (error) {
+          log.error('Supabase upload failed', { 
+            error: error.message, 
+            path: imagePath,
+            errorDetails: error 
+          });
+          throw new Error(`Supabase upload failed: ${error.message}`);
+        }
+
+        log.info('Upload successful', { uploadedPath: data.path });
+        
+        // Step 6: Get public URL
+        const { data: publicUrlData } = supabase.storage.from('recipes').getPublicUrl(data.path);
+        log.info('Public URL generated', { publicUrl: publicUrlData.publicUrl });
+
+        // Step 7: Verify the URL is valid
+        if (!publicUrlData.publicUrl || !publicUrlData.publicUrl.startsWith('http')) {
+          throw new Error('Invalid public URL generated');
+        }
+
+        log.info('Image processing completed successfully', { 
+          recipeName: recipe.name,
+          finalUrl: publicUrlData.publicUrl 
+        });
+
+        return {
+          ...recipe,
+          image: publicUrlData.publicUrl,
+        };
+      } catch (imageError) {
+        log.error('Image processing failed', { 
+          recipeName: recipe.name, 
+          error: imageError.message,
+          stack: imageError.stack 
+        });
+        
+        // Return placeholder image on failure
+        const placeholderUrl = `https://via.placeholder.com/400x300/f97316/ffffff?text=${encodeURIComponent(recipe.name || 'Image Error')}`;
+        log.warn('Using placeholder image', { placeholderUrl });
+        
+        return {
+          ...recipe,
+          image: placeholderUrl,
+        };
+      } 
+    }));
     
+    log.info('Processed recipes with image URLs', { recipes: processedRecipes });
     console.log('Recipe generation completed successfully using Gemini AI')
     res.json({
+      ...recipesData,
       success: true,
       data: {
         recipes: processedRecipes
